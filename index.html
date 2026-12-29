@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; img-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>ELINK miniOS 4.3.3 · 控制台 R3</title><link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+CiA8cmVjdCB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHJ4PSIxMiIgZmlsbD0iIzFjMzAyYyIvPgogPGcgZmlsbD0iI2ZjZmNmOCI+CiAgPHJlY3QgeD0iMTAuNSIgeT0iMTAuNSIgd2lkdGg9IjI3IiBoZWlnaHQ9IjYiIHJ4PSIxLjI1Ii8+CiAgPHJlY3QgeD0iMTAuNSIgeT0iMjEiIHdpZHRoPSIxNyIgaGVpZ2h0PSI2IiByeD0iMS4yNSIvPgogIDxyZWN0IHg9IjEwLjUiIHk9IjMxLjUiIHdpZHRoPSIyNyIgaGVpZ2h0PSI2IiByeD0iMS4yNSIvPgogPC9nPgogPHJlY3QgeD0iMzEuNSIgeT0iMjEiIHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIGZpbGw9IiNmZjgwNWQiLz4KPC9zdmc+">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; img-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>ELINK miniOS 4.3.3 · 控制台 R4</title><link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+CiA8cmVjdCB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHJ4PSIxMiIgZmlsbD0iIzFjMzAyYyIvPgogPGcgZmlsbD0iI2ZjZmNmOCI+CiAgPHJlY3QgeD0iMTAuNSIgeT0iMTAuNSIgd2lkdGg9IjI3IiBoZWlnaHQ9IjYiIHJ4PSIxLjI1Ii8+CiAgPHJlY3QgeD0iMTAuNSIgeT0iMjEiIHdpZHRoPSIxNyIgaGVpZ2h0PSI2IiByeD0iMS4yNSIvPgogIDxyZWN0IHg9IjEwLjUiIHk9IjMxLjUiIHdpZHRoPSIyNyIgaGVpZ2h0PSI2IiByeD0iMS4yNSIvPgogPC9nPgogPHJlY3QgeD0iMzEuNSIgeT0iMjEiIHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIGZpbGw9IiNmZjgwNWQiLz4KPC9zdmc+">
   <style>
 *{box-sizing:border-box}
 :root{--ink:#1b302a;--dim:#6d7873;--faint:#85908a;--line:#dfe5df;--bg:#f4f6f2;--paper:#fff;--deep:#183f35;--teal:#18654c;--soft:#e7f2eb;--orange:#c34a26;--warm:#fff3e9;--shadow:0 3px 10px #203d3210}
@@ -4689,10 +4689,14 @@ window.InkHardware=(()=>{
   }
   async read(ch=this.ch){this.check();return bytes(await this.bound(ch.readValue(),'读取'))}
   async query(data,fn){
+   const scan=this.reading433&&data[0]===0xe4&&(data[1]===0||data[1]===6);
+   if(scan)this.scanStage='发送请求';
    await this.write(data);
-   for(const delay of [24,65,160]){
+   // Leave the 14-page inventory scan time before polling FF01.
+   for(const delay of (scan?[160,180,240]:[24,65,160])){
+    if(scan)this.scanStage='读取回包';
     await sleep(delay);const b=await this.read();
-    try{return fn(b)}catch(e){if(e.identity||delay===160)throw e}
+    try{return fn(b)}catch(e){if(e.identity||delay===(scan?240:160))throw e}
    }
   }
   async status(free=false){
@@ -9222,7 +9226,7 @@ window.InkProbe=(()=>{
    progress('已识别 4.3.3 · 正在核对连接');
    idle(s);
    r.basic433=s;
-   r.apps='打开应用管理或存储管理时读取屏上目录。';
+   r.apps='在应用管理点「读取目录」，或进入存储管理读取。';
    return r;
   }
   progress('已识别 '+s.version+' · 正在读取存储目录');
@@ -9347,8 +9351,8 @@ window.InkStorage=(()=>{
  function route(v){page=v;shown=pid;badge();queueMicrotask(loadIfNeeded)}
  function loadIfNeeded(){
   if(!live()||pending()||!Ink43.reader(report)||report.scanError)return;
-  if(page==='store'&&!report.apps43||page==='storage'&&(!report.apps43||!report.size)){
-   InkSystem.directory433(page==='storage');
+  if(page==='storage'&&(!report.apps43||!report.size)){
+   InkSystem.directory433(true);
   }
  }
  function sessionGuard(d){
@@ -9514,7 +9518,8 @@ window.InkStorage=(()=>{
    let message;
    if(d.linkFault(e)){
     try{
-     const fresh=await basic433(d,s,tell,s,phase);
+     const where=d.scanStage?phase+'（'+d.scanStage+'）':phase;
+     const fresh=await basic433(d,s,tell,s,where);
      actual=fresh.actual;message=fresh.recovered;
     }catch(problem){guard();drop(problem.message);throw problem}
     next.meters=[];delete next.chip;delete next.size;next.origin='等待读取';next.mv=actual.mv;
@@ -9523,7 +9528,7 @@ window.InkStorage=(()=>{
    report=next;
    return {actual,error:status};
   }finally{
-   d.reading433=false;
+   d.reading433=false;d.scanStage='';
    if(page==='storage'&&d===link)render();
   }
  }
@@ -9533,12 +9538,12 @@ window.InkStorage=(()=>{
    // Only the verified, same-device 2.0.1 -> 4.3.3 transition changes profiles.
    if(state.deviceKey!==driver.device?.id||!P.standard201(report)||state.pid!=='tvda'||state.hardware_code!==3||state.om_app_ota||state.firmware_id!==P.os43)return;
    pid=state.pid;
-   report={...state,da:true,meters:[],notes:[],apps:'打开应用管理或存储管理时读取屏上目录。'};
+   report={...state,da:true,meters:[],notes:[],apps:'在应用管理点「读取目录」，或进入存储管理读取。'};
    status='已连接 '+state.name+' · 已升级到 '+state.version+'。';
   }
   if(Ink43.reader(state)){
    if(!Ink43.reader(report)){
-    report={...state,da:true,meters:[],notes:[],apps:'打开应用管理或存储管理时读取屏上目录。'};
+    report={...state,da:true,meters:[],notes:[],apps:'在应用管理点「读取目录」，或进入存储管理读取。'};
    }
    report.mv=state.mv;
    report.version=state.version;
@@ -10966,7 +10971,7 @@ window.Ink43=(()=>{
  function summary(s,a){
   if(!s)return '';
   if(!current(s))return '<a href="#firmware" class="ms-back">升级到 4.3.3</a>';
-  if(!a)return '<div class="m-cap">暂未取得目录 '+btn(0,'重读目录')+'</div>';
+  if(!a)return '<div class="m-cap">查看安装状态和剩余空间 '+btn(0,'读取目录')+'</div>';
   return '<div class="m-cap">'+(!reader(s)?'<a href="#firmware" class="ms-back">可升级到 4.3.3</a>':'')+'<div><b>插件区剩余 '+a.free.length*16+' KiB</b><small>可再装 '+a.free.length+' 个'+(a.blocked?' · 受保护 '+a.blocked+' 个':'')+'　每份占 16 KiB，含更新备份</small>'+
     '<div class="m43-cells">'+a.entries.map(x=>'<span class="'+(x.blocked?'locked':x.active?'selected':x.type?'used':'')+'" title="'+esc(x.blocked?'已保护':itemName(x))+'"></span>').join('')+'</div></div>'+btn(0,'刷新')+'</div>';
  }
@@ -10986,7 +10991,7 @@ window.Ink43=(()=>{
  }
  function destination(type,verb,multi=true){
   const a=mounted(),live=current(InkSystem.state.active);
-  if(!live||!a)return '<button type="button" disabled>'+(!InkSystem.state.active?'连接屏幕后'+verb:!live?'升级后'+verb:'请先重读目录')+'</button>';
+  if(!live||!a)return '<button type="button" disabled>'+(!InkSystem.state.active?'连接屏幕后'+verb:!live?'升级后'+verb:'请先读取目录')+'</button>';
   const copies=a.items.filter(x=>x.type===type);
   const add=!!a.free.length&&(multi||!copies.length);
   const targets=[...(add?[a.free[0]]:[]),...copies];
@@ -11520,7 +11525,7 @@ window.addEventListener('beforeunload',e=>{if(InkSystem.state.task||InkSystem.st
   $('#mode').textContent='存储检测 · 未连接';
   $('.brand b').textContent='ELINK miniOS 4.3.3';
   $('.brand span').textContent='墨水屏管理平台';
-  $('#foot').textContent='ELINK 4.3.3 · 控制台 R3 · 测试版　·　'+products.length+' 个机型与分支';
+  $('#foot').textContent='ELINK 4.3.3 · 控制台 R4 · 测试版　·　'+products.length+' 个机型与分支';
   window.addEventListener('hashchange',render);render();if(!portable)await scan()
  }catch(err){main.innerHTML=empty('无法载入平台','请通过本机 ELINK-OS.exe 打开。'+err.message)}
 })();
