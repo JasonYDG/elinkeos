@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; img-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>ELINK miniOS 4.3.3 · 控制台 R2</title><link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+CiA8cmVjdCB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHJ4PSIxMiIgZmlsbD0iIzFjMzAyYyIvPgogPGcgZmlsbD0iI2ZjZmNmOCI+CiAgPHJlY3QgeD0iMTAuNSIgeT0iMTAuNSIgd2lkdGg9IjI3IiBoZWlnaHQ9IjYiIHJ4PSIxLjI1Ii8+CiAgPHJlY3QgeD0iMTAuNSIgeT0iMjEiIHdpZHRoPSIxNyIgaGVpZ2h0PSI2IiByeD0iMS4yNSIvPgogIDxyZWN0IHg9IjEwLjUiIHk9IjMxLjUiIHdpZHRoPSIyNyIgaGVpZ2h0PSI2IiByeD0iMS4yNSIvPgogPC9nPgogPHJlY3QgeD0iMzEuNSIgeT0iMjEiIHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIGZpbGw9IiNmZjgwNWQiLz4KPC9zdmc+">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; img-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>ELINK miniOS 4.3.3 · 控制台 R3</title><link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+CiA8cmVjdCB3aWR0aD0iNDgiIGhlaWdodD0iNDgiIHJ4PSIxMiIgZmlsbD0iIzFjMzAyYyIvPgogPGcgZmlsbD0iI2ZjZmNmOCI+CiAgPHJlY3QgeD0iMTAuNSIgeT0iMTAuNSIgd2lkdGg9IjI3IiBoZWlnaHQ9IjYiIHJ4PSIxLjI1Ii8+CiAgPHJlY3QgeD0iMTAuNSIgeT0iMjEiIHdpZHRoPSIxNyIgaGVpZ2h0PSI2IiByeD0iMS4yNSIvPgogIDxyZWN0IHg9IjEwLjUiIHk9IjMxLjUiIHdpZHRoPSIyNyIgaGVpZ2h0PSI2IiByeD0iMS4yNSIvPgogPC9nPgogPHJlY3QgeD0iMzEuNSIgeT0iMjEiIHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIGZpbGw9IiNmZjgwNWQiLz4KPC9zdmc+">
   <style>
 *{box-sizing:border-box}
 :root{--ink:#1b302a;--dim:#6d7873;--faint:#85908a;--line:#dfe5df;--bg:#f4f6f2;--paper:#fff;--deep:#183f35;--teal:#18654c;--soft:#e7f2eb;--orange:#c34a26;--warm:#fff3e9;--shadow:0 3px 10px #203d3210}
@@ -4653,7 +4653,25 @@ window.InkHardware=(()=>{
  class FF {
   constructor(device,progress){this.device=device;this.progress=progress;this.caps={};this.info={}}
   close(){try{this.device.gatt.disconnect()}catch{}}
-  check(){need(this.device.gatt.connected,'设备已断开，请重连并核对状态。')}
+  check(cause){
+   if(cause&&this.id===window.InkProbe?.os43&&this.linkFault(cause))throw cause;
+   need(this.device.gatt.connected,'设备已断开，请重连并核对状态。')
+  }
+  linkFault(e){
+   return !this.device.gatt.connected||e?.connection||e?.name==='NetworkError'||
+    /GATT Server is disconnected|GATT operation failed|no longer valid|设备已断开/i.test(e?.message||'');
+  }
+  // Only a read-only caller may reopen. Never replay a write, OTA or TV request.
+  async recover433(guard){
+   guard();this.close();
+   this.ch=this.volts=null;this.info={};this.caps={};this.records=null;
+   await sleep(1000);guard();
+   if(this.verify)await this.verify();
+   guard();await this.reopen();guard();
+   const s=await this.status();
+   need(Ink43.reader(s)&&s.hardware_code===3&&!s.om_app_ota,'重连后机型或固件发生变化，已停止。');
+   guard();return s;
+  }
   bound(p,name,n){return bounded(p,name,n,()=>this.close())}
   async reopen(initial=false){
    if(initial)return firstLink(this);
@@ -4679,7 +4697,8 @@ window.InkHardware=(()=>{
   }
   async status(free=false){
    const s=await this.query([0x93],decode);
-   need(free||!this.id||s.firmware_id===this.id,'固件或设备已变化，已停止操作。');
+   if(!free&&this.id&&s.firmware_id!==this.id)
+    throw Object.assign(Error('固件或设备已变化，已停止操作。'),{identity:true});
    return {...this.caps,...this.info,...s};
   }
   async connect(){
@@ -4694,17 +4713,24 @@ window.InkHardware=(()=>{
    if(hint)need(({29:'gr29',37:'gr37',SQ:'sq'})[hint]===(s.pid==='sqtv'?'sq':s.pid),'广播名称和实际板型不一致。');
    return this.inspect(s,true);
   }
-  async inspect(s,initial=false){
+  async inspect(s,initial=false,probe=null){
    this.info={name:this.device.name||s.pid,mv:null};
-   if(this.volts)try{this.info.mv=P.battery(await this.read(this.volts)).battery_mv}catch{this.check()}
+   if(this.volts&&!probe?.skipBattery)try{
+    probe?.step('电压 FF02');
+    this.info.mv=P.battery(await this.read(this.volts)).battery_mv
+   }catch(e){this.check(e)}
    if(!s.busy&&!s.ota_busy&&s.display_mode!==1){
     if(this.kind==='narrow'){
+     probe?.step('设备能力 9D');
      this.caps=await this.query([0x9d],P.capabilities);
      if(/^[234]\./.test(s.version))try{
+      probe?.step('设备地址 C2');
       const addr=await this.query([0xc2],b=>{need(b.length===6,'MAC 读取失败');return [...b].reverse().map(x=>x.toString(16).padStart(2,'0')).join(':').toUpperCase()});
+      probe?.address?.(addr);
+      probe?.step('设备名称 C1');
       const tail=await this.query([0xc1],FF.tail);
       Object.assign(this.info,{tail,addr,name:H.modelPrefix(s)+tail});
-     }catch{this.check()}
+     }catch(e){if(e.identity)throw e;this.check(e)}
     }else try{
      const prefs=await this.query([0xa2],b=>{
       need(b[0]===83&&b[1]===54&&b[3]>0&&b[3]<=17&&b.length===Math.max(20,4+b[3])&&(this.kind==='sq'?b[2]<=3:[0,5,7].includes(b[2])),'设备设置无效。');
@@ -4715,8 +4741,9 @@ window.InkHardware=(()=>{
      Object.assign(this.info,{prefs,name:prefs.name});
     }catch{this.check()}
    }
-   if(this.kind==='narrow'&&this.caps?.offline_album&&[8,19].includes(s.display_mode)&&!s.busy&&!s.ota_busy){
-    try{this.info.albumState=await this.query([0xbd,0],P.album)}catch{this.check()}
+   if(!probe?.skipAlbum&&this.kind==='narrow'&&this.caps?.offline_album&&[8,19].includes(s.display_mode)&&!s.busy&&!s.ota_busy){
+    probe?.step('相册状态 BD');
+    try{this.info.albumState=await this.query([0xbd,0],P.album)}catch(e){this.check(e)}
    }
    if(InkRefresh.canProbe(s)&&!s.busy&&!s.ota_busy&&s.display_mode!==1){
     try{this.info.panel=await this.query([0xad],b=>InkRefresh.probe(b,s))}catch{this.check()}
@@ -5735,11 +5762,11 @@ window.InkSystem=(()=>{
  const subscriptions=new Set();
  let shared=false;
  // InkStorage owns the only GATT connection. The driver is adopted, never re-opened here.
- function adopt(driver,s){
+ function adopt(driver,s,recovered=''){
   need(driver?.device?.gatt?.connected&&s?.deviceKey===driver.device.id&&(!port||driver===port)&&!task,'原屏连接已变化。');
   accept(s);port=driver;shared=true;stamp++;window.InkReviewOnly=false;
   driver.progress=tell;
-  tell('已核对实机。切换画面、校时和提醒会在点击相应操作后发送。',null,false,true);
+  tell(recovered||'已核对实机。切换画面、校时和提醒会在点击相应操作后发送。',null,false,true);
  }
  function unbind(driver){
   if(!shared||driver!==port)return;
@@ -5782,6 +5809,8 @@ window.InkSystem=(()=>{
   }catch(e){
    if(port?.device&&!port.device.gatt.connected||!active)detach();
    const desc=errText(e);task='';tell(desc,null,true,true);return false;
+  }finally{
+   if(view==='storage'&&Ink43.reader(active))InkStorage.render();
   }
  }
  function bind(driver){
@@ -5898,7 +5927,9 @@ window.InkSystem=(()=>{
   return run(action==='ota'?'校验升级路径':'核对设备状态',async()=>{
    const d=port,prior=active;
    need(d&&prior&&session===stamp,'原连接已变化，已停止。');
-   if((prior.mini?.active||Ink43.current(prior)&&InkStorage.apps43?.active)&&['calendar','week','large','clock','picture','home','count','english','school','album'].includes(action))
+   if(Ink43.reader(prior)&&!InkStorage.apps43&&changesDisplay(action))
+    throw Error('请先在应用管理中核对当前运行的内容。');
+   if((prior.mini?.active||Ink43.current(prior)&&InkStorage.apps43?.active)&&changesDisplay(action))
     throw Error(window.Ink4?.photoSaved(prior)&&prior.mini.active===1?'请先在「图片」中暂停显示，已存照片会保留。':'请先在应用管理中暂停正在运行的屏内扩展，应用与图片会保留。');
    InkMiniOS.guard(prior,action,owner,version,arg);
    InkFeatures.authorize(prior,action,arg);
@@ -5931,16 +5962,37 @@ window.InkSystem=(()=>{
    return InkDeviceApps.receipt(current,final,action,arg,result);
   });
  }
+ const changesDisplay=action=>['calendar','week','large','clock','picture','home','count','english','school','album'].includes(action);
+ function directory433(storage=false,force=false){
+  const token=stamp,d=port,s=active;
+  return run('正在核对屏幕目录',async()=>{
+   need(d&&shared&&Ink43.reader(s)&&s.deviceKey===d.device.id,'请先连接 4.3.3 原屏。');
+   const result=await InkStorage.read433(d,s,{storage,force},tell);
+   need(token===stamp&&d===port,'连接已变化，目录已清除。');
+   if(result.actual){accept(result.actual);stamp++}
+   if(result.error)throw Error(result.error);
+   return result.message;
+  });
+ }
  function manage43(job){
+  if(job.op===0&&Ink43.reader(active))return directory433(false,true);
   const token=stamp,d=port;
   return run(job.op?'正在核对设备和应用空间':'正在读取屏幕目录',async()=>{
    need(token===stamp&&shared&&d&&d===port&&active?.deviceKey===job.device,'当前设备已变化。');
    try{
-    const text=await Ink43.transact(d,await d.refresh(),job);
+    let verified;
+    const text=await Ink43.transact(d,await d.refresh(),job,dir=>{verified=dir});
     need(token===stamp&&port===d,'原连接已变化。');
     const actual=await d.refresh();
     need(actual.firmware_id===job.fw&&actual.deviceKey===job.device,'读回的设备不匹配。');
-    accept(actual);return text;
+    accept(actual);
+    if(Ink43.reader(actual)&&verified){
+     const result=await InkStorage.read433(d,actual,{verified},tell);
+     need(token===stamp&&d===port,'操作已回读，连接已变化，请重连核对。');
+     if(result.actual){accept(result.actual);stamp++}
+     if(result.error)return text+' '+result.error;
+    }
+    return text;
    }catch(error){
     if(token===stamp&&d===port&&d.device.gatt.connected)try{
      const actual=await d.refresh();accept(actual);await InkStorage.after(d,actual);
@@ -5982,7 +6034,7 @@ window.InkSystem=(()=>{
    accept(next);return text;
   });
  }
- return Object.freeze({tokenStatus,maintenance,manage43,adopt,unbind,connect,login,disconnect,reread,targets,perform,manage,installOS4,
+ return Object.freeze({tokenStatus,maintenance,manage43,directory433,changesDisplay,adopt,unbind,connect,login,disconnect,reread,targets,perform,manage,installOS4,
   listen:fn=>subscriptions.add(fn),get state(){return {active,task,message,pct,failed,log,stamp}}});
 })();
 
@@ -7516,11 +7568,14 @@ const Desk=(()=>{
  function action(a,b){
   const p=target(),s=liveData(),session=sys.state.stamp;
   const owner=a==='apply'?app:'',revision=InkMiniOS.item(owner)?.version||'';
-  const run=(k,arg={})=>{
+  const run=async(k,arg={})=>{
+   if(Ink43.reader(s)&&sys.changesDisplay(k)&&!InkStorage.apps43){
+    if(!await sys.directory433()||session!==sys.state.stamp)return;
+   }
    const dir=Ink43.current(s)&&InkStorage.apps43;
    const old=dir?.items?.find(x=>x.active);
    const apply=()=>sys.perform(k,arg,session,owner,revision);
-   if(!old||!['calendar','week','large','home','picture','album','count'].includes(k))return apply();
+   if(!old||!sys.changesDisplay(k))return apply();
    const job={op:4,device:s.deviceKey,fw:s.firmware_id,key:dir.key,slot:old.slot,type:old.type};
    return ask('切换到基础功能','将暂停 '+old.slot+' 号位的'+(InkPackages.byType(old.type)?.title||Ink43.itemName(old))+'并取消它的自动启动。已安装的内容会保留。','暂停并切换',async()=>{if(await sys.manage43(job))await apply()});
   };
@@ -9161,6 +9216,15 @@ window.InkProbe=(()=>{
   if(hint)ok(({29:'gr29',37:'gr37',SQ:'sq'})[hint]===(kind.parent||s.pid),'设备名和板型不符。');
   const tv=s.pid==='tvda'&&s.hardware_code===3&&!s.om_app_ota, newer=[id,v430,v431,v432,os43].includes(s.firmware_id);
   r.da=tv&&(newer||s.firmware_id===old);
+  // The 4.3.3 C9 and E4 handlers swap in code from flash. Identification,
+  // maintenance and basic controls must not depend on a full plugin scan.
+  if(tv&&Ink43.reader(s)){
+   progress('已识别 4.3.3 · 正在核对连接');
+   idle(s);
+   r.basic433=s;
+   r.apps='打开应用管理或存储管理时读取屏上目录。';
+   return r;
+  }
   progress('已识别 '+s.version+' · 正在读取存储目录');
   if(d.volts)try{r.mv=P.battery(await d.read(d.volts)).battery_mv}catch{d.check()}
   idle(s);
@@ -9276,10 +9340,60 @@ window.InkStorage=(()=>{
   try{if(old){window.InkSystem?.unbind(old);old.device.removeEventListener('gattserverdisconnected',lost);old.close()}}
   finally{release?.();release=null;if(redraw)render()}
  }
- function lost(){if(link?.updating)return;drop('蓝牙已断开，重新连接后会再次检测。')}
- function route(v){page=v;shown=pid;badge()}
+ function lost(event){
+  if(!link||event.target!==link.device||link.updating||link.reading433||link.device.gatt.connected)return;
+  drop('蓝牙已断开，重新连接后会再次检测。')
+ }
+ function route(v){page=v;shown=pid;badge();queueMicrotask(loadIfNeeded)}
+ function loadIfNeeded(){
+  if(!live()||pending()||!Ink43.reader(report)||report.scanError)return;
+  if(page==='store'&&!report.apps43||page==='storage'&&(!report.apps43||!report.size)){
+   InkSystem.directory433(page==='storage');
+  }
+ }
+ function sessionGuard(d){
+  const n=session,device=d.device,owner=release;
+  return ()=>H.need(n===session&&d===link&&device===d.device&&owner&&owner===release&&d.id===P.os43,'原屏会话已变化，已停止读取。');
+ }
+ // Reopen FF00/01/02 exactly once for the originally selected BluetoothDevice.
+ // A disconnected characteristic cannot be reused, even after a successful connect.
+ async function basic433(d,s,notify,previous=null,retryAt=''){
+  const guard=sessionGuard(d);
+  let phase=retryAt,addr=previous?.addr;
+  const step=label=>{phase=label;notify('已识别 4.3.3 · 正在核对'+label)};
+  const address=v=>{
+   if(addr&&addr!==v)throw Object.assign(Error('设备地址发生变化，已停止。'),{identity:true});
+   addr=v;
+  };
+  const inspect=async(current,skipBattery=false)=>{
+   guard();
+   H.need(Ink43.reader(current)&&current.hardware_code===3&&!current.om_app_ota&&!current.ota_busy,'无法确认原屏状态。');
+   const ready=await d.idle(current);
+   H.need(!ready.ota_busy&&!ready.error&&(ready.display_mode&31)!==1,'屏幕未就绪，请稍后重试。');
+   const actual=await d.inspect(ready,false,{step,address,skipBattery,skipAlbum:retryAt==='相册状态 BD'});
+   guard();d.check();
+   H.need(actual.deviceKey===d.device.id&&(!addr||actual.addr===addr),'重连后不能确认原屏地址，请重新连接。');
+   return actual;
+  };
+  if(!retryAt){
+   try{return {actual:await inspect(s)}}catch(e){
+    if(e.identity||!d.linkFault(e))throw e;
+    retryAt=phase||'设备状态';
+   }
+  }
+  guard();notify('读取'+retryAt+' 时蓝牙中断，正在重连原屏…');
+  try{
+   const check=await d.recover433(guard);
+   const actual=await inspect(check,retryAt==='电压 FF02');
+   return {actual,recovered:'读取'+retryAt+' 时蓝牙中断，已重连并核对原屏。'+(actual.mv?'':'请点「读取状态」重新核对电压。')};
+  }catch(e){
+   const issue=d.linkFault(e)?'蓝牙仍未就绪，请回到首页重新连接。':e.message;
+   throw Error('读取'+retryAt+' 时蓝牙中断，重连未完成。'+issue);
+  }
+ }
  async function run(carry=null){
   if(pending())return;
+  if(live()&&Ink43.reader(report))return InkSystem.directory433(true,true);
   if(!carry?.device)carry=null;
   const n=++session,first=!link;
   busy=true;report=null;error='';
@@ -9303,6 +9417,13 @@ window.InkStorage=(()=>{
    }
    const d=link,value=await P.read(d,first,update);
    if(n!==session){if(link?.device!==d.device)d.close();return}
+   let basic=null;
+   if(value.basic433&&release?.writable){
+    d.kind=H.tagName(value.pid);
+    basic=await basic433(d,value.basic433,update);
+    if(n!==session||d!==link)return;
+    value.mv=basic.actual.mv;delete value.basic433;
+   }
    if(!d.device.gatt.connected)throw Error('连接中断，结果已清除。');
    if(first)d.device.addEventListener('gattserverdisconnected',lost);
    report=value;pid=InkBundle.catalog.products.some(p=>p.id===value.pid)?value.pid:'';
@@ -9310,7 +9431,7 @@ window.InkStorage=(()=>{
    if(pid&&release?.writable&&window.InkSystem){
     try{
      if(!d.client)d.kind=H.tagName(pid);
-     const actual=await d.refresh();
+     const actual=basic?basic.actual:await d.refresh();
      if(n!==session||link!==d)return;
      H.need(actual.pid===pid&&(!value.firmware_id||actual.firmware_id===value.firmware_id)&&actual.deviceKey===d.device.id,'板型或固件已变化。');
      // Avoid delaying the initial connection with eight extra reads.
@@ -9322,11 +9443,11 @@ window.InkStorage=(()=>{
      }
      addAlarmMeter(value,actual,d);
      release.promote();
-     InkSystem.adopt(d,actual);
-     status='已连接 '+actual.name+' · 可在统一控制台操作屏幕。';
+     InkSystem.adopt(d,actual,basic?.recovered);
+     status=basic?.recovered||'已连接 '+actual.name+' · 可在统一控制台操作屏幕。';
     }catch(e){
      if(n!==session)return;
-     if(live()||!d.device.gatt.connected)throw e;
+     if(basic||e.identity||live()||!d.device.gatt.connected)throw e;
      status='已读取存储。设备能力核对失败，暂未启用控制。'+e.message;
     }
    }else if(pid&&window.InkSystem)status='已读取存储。'+(release?.reason||'未取得设备操作权，请重新连接。');
@@ -9334,7 +9455,7 @@ window.InkStorage=(()=>{
   }catch(e){
    if(n!==session)return;
    drop('',false);error=e.name==='NotFoundError'?'没有选择设备。':/internal error/i.test(e.message)?status+' 浏览器未完成这一步，请重试。':e.message||'读取失败，请重新连接。';
-  }finally{if(n===session)busy=false;render()}
+  }finally{if(n===session)busy=false;render();if(first&&live())queueMicrotask(loadIfNeeded)}
  }
  function addAlarmMeter(next,state,driver){
      if(Array.isArray(state.records)&&['wide','narrow'].includes(driver.kind)){
@@ -9342,14 +9463,93 @@ window.InkStorage=(()=>{
       next.meters.push({name:'离线提醒',used:n-InkOptions.freeCount(state.records,driver.kind),total:n,unit:'条',tip:'定时提醒和到期提醒共享。已完成并结束显示的单次提醒可以复用。'});
      }
  }
+ function clear433(r){
+  delete r.apps43;
+  r.meters=r.meters.filter(m=>m.name!=='屏内插件');
+  r.apps='应用目录尚未确认。';
+ }
+ async function read433(d,s,{storage=false,force=false,verified=null}={},tell){
+  const guard=sessionGuard(d);
+  guard();
+  H.need(Ink43.reader(s)&&s.deviceKey===d.device.id&&Ink43.reader(report)&&!d.updating,'原屏或固件已变化，请重新连接。');
+  const next={...report,notes:[],meters:[...report.meters],scanError:false};
+  let actual;
+  let phase='设备状态 93';
+  const step=v=>{
+   guard();phase=v;status='正在读取'+v+'…';tell(status);
+   if(page==='storage')render();
+  };
+  const refreshApps=force||verified||!next.apps43;
+  if(refreshApps)clear433(next);
+  d.reading433=true;
+  try{
+   step(phase);
+   const ready=await d.status();guard();
+   H.need(Ink43.reader(ready)&&!ready.busy&&!ready.error&&!ready.ota_busy&&(ready.display_mode&31)!==1,'屏幕繁忙或状态异常，请稍后重读。');
+   if(storage){
+    // BC reads the flash identifier natively. C9 60 swaps the TV overlay.
+    step('存储型号 BC');
+    const flash=await d.query([188],b=>P.da(b,false));
+    flash.origin='按屏幕返回的 A112 芯片标识计算';
+    step('相册目录 BD');
+    const album=P.album(await d.query([189,0],InkPorts.P.album),flash.limit);
+    Object.assign(next,flash);
+    next.meters=next.meters.filter(m=>m.name!=='离线相册');
+    next.meters.push(album);
+    if(force&&InkFeatures.available(s).includes('alarmList')){
+     step('离线提醒');
+     await d.listAlarms();
+     actual={...s,records:d.records};
+    }
+   }
+   if(refreshApps)await Ink43.detect(d,s,next,verified,step);
+   guard();d.check();
+   status='已核对'+(storage?'存储与':'')+'应用目录。';report=next;
+   return {message:status,actual};
+  }catch(e){
+   guard();
+   if(e.identity){drop(e.message);throw e}
+   // Discard partial results. Never automatically resend the command that dropped the link.
+   clear433(next);next.scanError=true;
+   let message;
+   if(d.linkFault(e)){
+    try{
+     const fresh=await basic433(d,s,tell,s,phase);
+     actual=fresh.actual;message=fresh.recovered;
+    }catch(problem){guard();drop(problem.message);throw problem}
+    next.meters=[];delete next.chip;delete next.size;next.origin='等待读取';next.mv=actual.mv;
+   }else message=phase+'未完成。'+e.message;
+   guard();status=message+'目录未更新，可手动重读。';
+   report=next;
+   return {actual,error:status};
+  }finally{
+   d.reading433=false;
+   if(page==='storage'&&d===link)render();
+  }
+ }
  async function after(driver,state){
   if(link!==driver||!report)return;
   if(state.pid!==pid){
    // Only the verified, same-device 2.0.1 -> 4.3.3 transition changes profiles.
    if(state.deviceKey!==driver.device?.id||!P.standard201(report)||state.pid!=='tvda'||state.hardware_code!==3||state.om_app_ota||state.firmware_id!==P.os43)return;
    pid=state.pid;
-   report={...state,da:true,meters:[],notes:[],apps:'正在核对新固件的应用目录。'};
+   report={...state,da:true,meters:[],notes:[],apps:'打开应用管理或存储管理时读取屏上目录。'};
    status='已连接 '+state.name+' · 已升级到 '+state.version+'。';
+  }
+  if(Ink43.reader(state)){
+   if(!Ink43.reader(report)){
+    report={...state,da:true,meters:[],notes:[],apps:'打开应用管理或存储管理时读取屏上目录。'};
+   }
+   report.mv=state.mv;
+   report.version=state.version;
+   report.meters=report.meters.filter(m=>m.name!=='离线提醒');
+   addAlarmMeter(report,state,driver);
+   if(state.albumState&&report.limit&&!state.albumState.writing){
+    report.meters=report.meters.filter(m=>m.name!=='离线相册');
+    if(state.albumState.count<=report.limit)report.meters.push(P.album(state.albumState,report.limit));
+   }
+   if(page==='storage')render();
+   return;
   }
   report.mv=state.mv??report.mv;
   if(!state.busy&&!state.ota_busy&&state.display_mode!==1){
@@ -9411,7 +9611,7 @@ window.InkStorage=(()=>{
   const v=report,src=link?'实机读取':'等待连接';
   const title=v?(models[v.pid]||v.controller||v.pid):busy?'检测中…':'连接后自动识别';
 
-  const msg=message()||'请在首页连接屏幕，连接后自动读取当前设备的目录。';
+  const msg=message()||'请先在首页连接屏幕，进入本页后读取目录。';
 
   document.getElementById('main').innerHTML=`<section class="sd">
     <div class="sd-between sd-top"><div><h1>存储管理</h1><p>连接后自动读取。仅统计屏幕允许使用的位置，系统、授权和 OTA 预留空间不计入余量。</p></div>
@@ -9438,7 +9638,7 @@ window.InkStorage=(()=>{
   bind();
  }
  addEventListener('pagehide',()=>drop('',false));
- return Object.freeze({route,render,home,summary,after,disconnect:()=>drop(),get busy(){return busy},get connected(){return !!link},get apps43(){return report?.apps43},get tv(){return !!report?.da},connect:all=>{search=!!all;return run()},get pid(){return pid}});
+ return Object.freeze({route,render,home,summary,after,read433,disconnect:()=>drop(),get busy(){return busy},get connected(){return !!link},get apps43(){return report?.apps43},get tv(){return !!report?.da},connect:all=>{search=!!all;return run()},get pid(){return pid}});
 })();
 
 </script>
@@ -9943,7 +10143,7 @@ function saveK3(name,data){
    const now=await d.idle(fresh);
    const state=await service(d,now,tell).readAuth();
    if(before)need(state[2]===before[2]&&state[3]===before[3],'4.3.3 已启动，TV 状态与升级前不一致。请先核对授权。');
-   tell('校时并读取屏上的应用目录',99);
+   tell('核对原屏并校时',99);
    const a=await d.inspect(now,true);
    need(a.deviceKey===s.deviceKey&&(!s.addr||!a.addr||s.addr===a.addr),'升级后设备标识不符，请重新连接原屏。');
    await d.clock(a,{intent:'transition'});await d.idle(await d.status());
@@ -10634,10 +10834,13 @@ window.Ink43=(()=>{
   return {entries,items,free,blocked:7-free.length-items.length,active,flags,key:Array.from(q.slice(3)).join('.')};
  }
  const request=(port,bytes=[228,0])=>port.query(bytes,q=>parse(q,bytes[1]));
- async function detect(port,s,r){
+ async function detect(port,s,r,verified=null,step=()=>{}){
   r.apps='应用目录未确认，请重新读取。';
-  const a=await request(port);
-  if(current(s)){
+  if(!verified)step('应用目录 E4 00');
+  const a=verified||await request(port);
+  // The tag request also scans all 14 pages. No records means no tags.
+  if(current(s)&&(!reader(s)||a.items.some(x=>x.type>=6&&x.type<=17))){
+   step('应用信息 E4 06');
    const meta=await port.query([228,6],b=>{need(b.length===20&&b[0]===228&&b[1]===6&&b[2]===0&&b[5]===43&&a.entries.every((x,i)=>b[6+i]===x.type),'目录已变化，请重新读取。');return b});
    a.entries.forEach((x,i)=>{
     x.tag=meta[13+i];
@@ -10646,6 +10849,7 @@ window.Ink43=(()=>{
     if(x.type===6&&![1,5,15,60].includes(x.tag))x.tag=255;
    });
    for(const x of a.items.filter(x=>x.type===11||[14,17].includes(x.type)||x.type>=12&&x.type<=17&&x.tag===4)){
+    step(x.slot+' 号位名称 E4 06');
     const text=await port.query([228,6,x.slot],b=>{
      need(b.length===20&&b[0]===228&&b[1]===6&&!b[2]&&b[3]===x.slot&&b[4]===x.type&&b[5]===43,'读取内容名称时目录发生了变化。');
      return new TextDecoder().decode(b.slice(6)).replace(/[\x00-\x1f\x7f\u202a-\u202e]/g,'').trim();
@@ -10694,7 +10898,7 @@ window.Ink43=(()=>{
   bytes[7896]=InkDaily.local('tvda',s).getDay();
   return bytes;
  }
- async function transact(port,s,job){
+ async function transact(port,s,job,verified=()=>{}){
   const check=()=>need(current(s)&&port.device.id===job.device&&s.firmware_id===job.fw,'设备或固件已变化，请重新选择。');
   check();
   need(!s.ota_busy&&!s.busy,'屏幕正在刷新或升级。');
@@ -10719,6 +10923,7 @@ window.Ink43=(()=>{
    const after=await request(port);
    need(next.key===after.key&&after.flags===expected&&after.active===before.active&&
         before.entries.every((x,i)=>x.type===after.entries[i].type&&x.rev===after.entries[i].rev),'服务状态回读未确认，请重读目录。');
+   verified(after);
    return InkOptions.find(id).title+(job.enable?'已启用':'已停用')+'，插件区仍剩 '+after.free.length*16+' KiB。';
   }
   const {op,slot,type,raw}=job,old=before.entries[slot-1];
@@ -10743,6 +10948,7 @@ window.Ink43=(()=>{
   const read=await request(port),entry=read.entries[slot-1];
   need(!entry.blocked&&entry.type===(op===3?0:type)&&entry.rev===(op===3?0:rev)&&read.active===receipt.active&&read.flags===before.flags&&
    read.active===(op===2?slot:op===4||op===3&&old.active?0:before.active),'屏幕回读结果不符，请重新读取后核对。');
+  verified(read);
   return names[type]+'已'+(op===1?old.type?'更新':'安装':op===2?'启动':op===3?'卸载':'暂停')+'，剩余 '+read.free.length+' 个位置。';
  }
  const btn=(op,txt,slot=0,style='',extra='')=>'<button type="button" class="'+style+'" data-os43="'+op+'" data-slot="'+slot+'" '+extra+'>'+txt+'</button>';
@@ -11314,7 +11520,7 @@ window.addEventListener('beforeunload',e=>{if(InkSystem.state.task||InkSystem.st
   $('#mode').textContent='存储检测 · 未连接';
   $('.brand b').textContent='ELINK miniOS 4.3.3';
   $('.brand span').textContent='墨水屏管理平台';
-  $('#foot').textContent='ELINK 4.3.3 · 控制台 R2 · 测试版　·　'+products.length+' 个机型与分支';
+  $('#foot').textContent='ELINK 4.3.3 · 控制台 R3 · 测试版　·　'+products.length+' 个机型与分支';
   window.addEventListener('hashchange',render);render();if(!portable)await scan()
  }catch(err){main.innerHTML=empty('无法载入平台','请通过本机 ELINK-OS.exe 打开。'+err.message)}
 })();
